@@ -27,6 +27,10 @@ pub struct Synthesizer {
     preset_lookup: HashMap<i32, usize>,
     default_preset: usize,
 
+    instrument_override: bool,
+    preset_override: i32,
+    bank_override: i32,
+
     channels: Vec<Channel>,
 
     voices: VoiceCollection,
@@ -120,6 +124,9 @@ impl Synthesizer {
             block_read,
             master_volume,
             effects,
+            bank_override: 0, // idk
+            preset_override: 0,
+            instrument_override: settings.instrument_override,
         })
     }
 
@@ -143,7 +150,7 @@ impl Synthesizer {
             0x90 => self.note_on(channel, data1, data2), // Note On
             0xB0 => match data1 // Controller
             {
-                0x00 => channel_info.set_bank(data2), // Bank Selection
+                0x00 => if self.instrument_override { () } else { channel_info.set_bank(data2) }, // Bank Selection
                 0x01 => channel_info.set_modulation_coarse(data2), // Modulation Coarse
                 0x21 => channel_info.set_modulation_fine(data2), // Modulation Fine
                 0x06 => channel_info.data_entry_coarse(data2), // Data Entry Coarse
@@ -166,7 +173,13 @@ impl Synthesizer {
                 0x7B => self.note_off_all_channel(channel, false), // All Note Off
                 _ => (),
             },
-            0xC0 => channel_info.set_patch(data1), // Program Change
+            0xC0 => {
+                if self.instrument_override {
+                    ()
+                } else {
+                    channel_info.set_patch(data1)
+                }
+            } // Program Change
             0xE0 => channel_info.set_pitch_bend(data1, data2), // Pitch Bend
             _ => (),
         }
@@ -187,6 +200,38 @@ impl Synthesizer {
             if voice.channel() == channel && voice.key() == key {
                 voice.end();
             }
+        }
+    }
+
+    pub fn set_override_preset(&mut self, bank: i32, preset: i32) {
+        if !self.instrument_override {
+            return;
+        }
+        let preset_id = (bank << 16) | preset;
+        match self.preset_lookup.get(&preset_id) {
+            Some(_) => {
+                self.bank_override = bank;
+                self.preset_override = preset;
+            }
+            None => return,
+        }
+    }
+
+    pub fn override_channel_preset(&mut self, channel: i32) {
+        if !self.instrument_override {
+            return;
+        }
+        if !(0 <= channel && channel < self.channels.len() as i32) {
+            return;
+        }
+        let preset_id = (self.bank_override << 16) | self.preset_override;
+        let channel_info = &mut self.channels[channel as usize];
+        match self.preset_lookup.get(&preset_id) {
+            Some(_) => {
+                channel_info.set_bank(self.bank_override);
+                channel_info.set_patch(self.preset_override);
+            }
+            None => return,
         }
     }
 

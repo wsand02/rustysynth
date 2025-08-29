@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::midifile::Message;
 use crate::midifile::MidiFile;
+use crate::synthesizer;
 use crate::synthesizer::Synthesizer;
 
 /// An instance of the MIDI file sequencer.
@@ -127,12 +128,14 @@ impl MidiFileSequencer {
                     } => {
                         let channel = status & 0x0F;
                         let command = status & 0xF0;
+
                         self.synthesizer.process_midi_message(
                             channel as i32,
                             command as i32,
                             data1 as i32,
                             data2 as i32,
                         );
+                        self.synthesizer.override_channel_preset(channel as i32);
                     }
                     Message::LoopStart if self.play_loop => self.loop_index = self.msg_index,
                     Message::LoopEnd if self.play_loop => {
